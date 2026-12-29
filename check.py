@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,48 @@ def tests() -> str:
     return run("pytest", "-q", "--cov", "--cov-report=term-missing")
 
 
-gates = {"lint": lint, "types": types, "tests": tests}
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], stdout=subprocess.PIPE, text=True, check=True
+    ).stdout
+
+
+rules = {
+    "unfinished marker": re.compile(r"\b(?:TOD[O]|FIXM[E])\b"),
+    "planning identifier": re.compile(
+        r"(?<![\w-])[MLROD]\d{1,2}[a-e]?(?![\w/])|\u25c6"
+    ),
+}
+subject = re.compile(r"[a-z][a-z0-9_-]*: \S")
+
+
+def policy() -> str:
+    files = git("ls-files", "--cached", "--others", "--exclude-standard")
+    files = [f for f in files.splitlines() if Path(f).is_file()]
+    found: list[str] = []
+    for f in files:
+        if f.startswith("private/") or Path(f).name == "CLAUDE.md":
+            found.append(f"{f}:1: must not be committed")
+        text = Path(f).read_bytes().decode(errors="replace")
+        lines = text.split("\n")
+        if text and lines[-1]:
+            found.append(f"{f}:{len(lines)}: no newline at the end")
+        for i, line in enumerate(lines, 1):
+            if re.search(r"[ \t\r]$", line):
+                found.append(f"{f}:{i}: trailing whitespace")
+            for name, pat in rules.items():
+                skip = name == "planning identifier" and f == "requirements-dev.txt"
+                if pat.search(line) and not skip:
+                    found.append(f"{f}:{i}: {name}")
+    for s in git("log", "--no-merges", "--format=%s", "origin/main..HEAD").splitlines():
+        if not subject.match(s):
+            found.append(f"git:1: commit subject: {s}")
+    return "".join(f"{p}\n" for p in found) + (
+        run("codespell", *files) if files else ""
+    )
+
+
+gates = {"lint": lint, "types": types, "tests": tests, "policy": policy}
 
 
 def main(names: list[str]) -> int:

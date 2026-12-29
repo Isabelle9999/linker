@@ -33,7 +33,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.mark.usefixtures("repo")
 def test_clean() -> None:
-    assert check.main(["lint", "types"]) == 0
+    assert check.main(["lint", "types", "policy"]) == 0
 
 
 @pytest.mark.parametrize(
@@ -54,6 +54,16 @@ def test_clean() -> None:
             "def test_a():\n    pass\n",
             "Required test coverage of 90.0% not reached",
         ),
+        ("policy", "private/a.txt", "a\n", "private/a.txt:1: must not be committed"),
+        ("policy", "CLAUDE.md", "a\n", "CLAUDE.md:1: must not be committed"),
+        ("policy", "a.txt", "a", "a.txt:1: no newline at the end"),
+        ("policy", "a.txt", "a\nb \n", "a.txt:2: trailing whitespace"),
+        ("policy", "a.txt", "a\n" + "TO" + "DO\n", "a.txt:2: unfinished marker"),
+        ("policy", "a.txt", "FIX" + "ME\n", "a.txt:1: unfinished marker"),
+        ("policy", "a.txt", "see M" + "1\n", "a.txt:1: planning identifier"),
+        ("policy", "a.txt", "see D" + "17b\n", "a.txt:1: planning identifier"),
+        ("policy", "a.txt", "\u25c6\n", "a.txt:1: planning identifier"),
+        ("policy", "a.txt", "t" + "eh\n", "a.txt:1: t" + "eh ==> the"),
     ],
 )
 def test_break(
@@ -64,9 +74,34 @@ def test_break(
     text: str,
     msg: str,
 ) -> None:
+    (repo / path).parent.mkdir(exist_ok=True)
     (repo / path).write_text(text)
+    git("add", "-f", path, cwd=repo)
     assert check.main([gate]) == 1
     assert msg in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("subject", "code"),
+    [
+        ("check: add a gate", 0),
+        ("Add a gate", 1),
+        ("Check: add a gate", 1),
+        ("check:add a gate", 1),
+    ],
+)
+def test_subject(
+    repo: Path, capsys: pytest.CaptureFixture[str], subject: str, code: int
+) -> None:
+    git("commit", "-q", "--allow-empty", "-m", subject, cwd=repo)
+    assert check.main(["policy"]) == code
+    assert (f"commit subject: {subject}" in capsys.readouterr().out) == bool(code)
+
+
+@pytest.mark.usefixtures("repo")
+def test_ids() -> None:
+    Path("a.txt").write_text("-O2\nD17b/DP\nx10\nevidence/m1.json\n")
+    assert check.main(["policy"]) == 0
 
 
 def test_missing(
