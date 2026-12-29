@@ -13,7 +13,7 @@ def run(tool: str, *args: str) -> str:
     p = subprocess.run(
         [exe, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
-    return p.stdout if p.returncode else ""
+    return f"{p.stdout}{tool}: exit {p.returncode}\n" if p.returncode else ""
 
 
 def lint() -> str:
@@ -50,7 +50,10 @@ def workflows() -> str:
 
 def git(*args: str) -> str:
     return subprocess.run(
-        ["git", *args], stdout=subprocess.PIPE, text=True, check=True
+        ["git", "-c", "core.quotepath=off", *args],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=True,
     ).stdout
 
 
@@ -83,7 +86,7 @@ def policy() -> str:
                     found.append(f"{f}:{i}: {name}")
     for s in git("log", "--no-merges", "--format=%s", "origin/main..HEAD").splitlines():
         if not subject.match(s):
-            found.append(f"git:1: commit subject: {s}")
+            found.append(f"commit subject: {s}")
     return "".join(f"{p}\n" for p in found) + (
         run("codespell", *files) if files else ""
     )

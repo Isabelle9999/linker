@@ -81,6 +81,7 @@ def test_clean() -> None:
             "error[unpinned-uses]",
         ),
         ("policy", "private/a.txt", "a\n", "private/a.txt:1: must not be committed"),
+        ("policy", "private/é.txt", "a\n", "private/é.txt:1: must not be committed"),
         ("policy", "CLAUDE.md", "a\n", "CLAUDE.md:1: must not be committed"),
         ("policy", "a.txt", "a", "a.txt:1: no newline at the end"),
         ("policy", "a.txt", "a\nb \n", "a.txt:2: trailing whitespace"),
@@ -121,7 +122,8 @@ def test_subject(
 ) -> None:
     git("commit", "-q", "--allow-empty", "-m", subject, cwd=repo)
     assert check.main(["policy"]) == code
-    assert (f"commit subject: {subject}" in capsys.readouterr().out) == bool(code)
+    lines = capsys.readouterr().out.splitlines()
+    assert (f"commit subject: {subject}" in lines) == bool(code)
 
 
 @pytest.mark.usefixtures("repo")
@@ -136,6 +138,16 @@ def test_missing(
     monkeypatch.setattr(check, "tools", tmp_path)
     assert check.main(["lint"]) == 1
     assert f"ruff: not installed in {tmp_path}" in capsys.readouterr().out
+
+
+def test_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "ruff").write_text("#!/bin/sh\nkill -9 $$\n")
+    (tmp_path / "ruff").chmod(0o755)
+    monkeypatch.setattr(check, "tools", tmp_path)
+    assert check.main(["lint"]) == 1
+    assert "ruff: exit -9" in capsys.readouterr().out
 
 
 def test_unknown() -> None:
