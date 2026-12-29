@@ -28,6 +28,26 @@ def tests() -> str:
     return run("pytest", "-q", "--cov", "--cov-report=term-missing")
 
 
+def audit() -> str:
+    return run(
+        "pip-audit", "--disable-pip", "--require-hashes", "-r", "requirements-dev.txt"
+    )
+
+
+def workflows() -> str:
+    flows = sorted(str(p) for p in Path(".github/workflows").glob("*.y*ml"))
+    return (
+        run("check-jsonschema", "--builtin-schema", "vendor.github-workflows", *flows)
+        + run(
+            "check-jsonschema",
+            "--builtin-schema",
+            "vendor.dependabot",
+            ".github/dependabot.yml",
+        )
+        + run("zizmor", "--offline", "--persona", "auditor", ".github")
+    )
+
+
 def git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], stdout=subprocess.PIPE, text=True, check=True
@@ -69,7 +89,14 @@ def policy() -> str:
     )
 
 
-gates = {"lint": lint, "types": types, "tests": tests, "policy": policy}
+gates = {
+    "lint": lint,
+    "types": types,
+    "tests": tests,
+    "audit": audit,
+    "workflows": workflows,
+    "policy": policy,
+}
 
 
 def main(names: list[str]) -> int:

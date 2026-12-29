@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import tomllib
@@ -8,6 +9,7 @@ import pytest
 import check
 
 root = Path(__file__).parent.parent
+ci = (root / ".github/workflows/ci.yml").read_text()
 
 
 def git(*args: str, cwd: Path) -> str:
@@ -33,7 +35,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.mark.usefixtures("repo")
 def test_clean() -> None:
-    assert check.main(["lint", "types", "policy"]) == 0
+    assert check.main(["lint", "types", "workflows", "policy"]) == 0
 
 
 @pytest.mark.parametrize(
@@ -53,6 +55,30 @@ def test_clean() -> None:
             "tests/test_check.py",
             "def test_a():\n    pass\n",
             "Required test coverage of 90.0% not reached",
+        ),
+        (
+            "audit",
+            "requirements-dev.txt",
+            "ruff==0.17.8\n",
+            "requirement ruff==0.17.8 does not contain a hash",
+        ),
+        (
+            "workflows",
+            ".github/workflows/a.yml",
+            "on: push\n",
+            "a.yml::$: 'jobs' is a required property",
+        ),
+        (
+            "workflows",
+            ".github/dependabot.yml",
+            "version: 2\n",
+            "dependabot.yml::$: 'updates' is a required property",
+        ),
+        (
+            "workflows",
+            ".github/workflows/ci.yml",
+            re.sub(r"checkout@\w+", "checkout@v7.0.1", ci),
+            "error[unpinned-uses]",
         ),
         ("policy", "private/a.txt", "a\n", "private/a.txt:1: must not be committed"),
         ("policy", "CLAUDE.md", "a\n", "CLAUDE.md:1: must not be committed"),
@@ -114,6 +140,12 @@ def test_missing(
 
 def test_unknown() -> None:
     assert check.main(["nope"]) == 2
+
+
+def test_matrix() -> None:
+    m = re.search(r"gate: \[(.*)\]", ci)
+    assert m
+    assert m[1].split(", ") == list(check.gates)
 
 
 def test_pins() -> None:
