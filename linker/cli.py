@@ -6,7 +6,7 @@ from linker import runs
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="linker")
     subs = parser.add_subparsers(dest="command", required=True)
-    fetch = subs.add_parser("fetch", help="check out the pinned inputs")
+    fetch = subs.add_parser("fetch", help="fetch the pinned inputs")
     fetch.add_argument("--verify", action="store_true", help="only check, offline")
     args = parser.parse_args(argv)
     try:

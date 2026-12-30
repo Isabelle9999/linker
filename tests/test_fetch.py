@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import shutil
 import sys
@@ -8,9 +9,31 @@ import pytest
 
 from linker import cli, runs
 
+libs = ["a", "b"]
+specs = {f"projects/{lib}/project.yaml" for lib in libs}
 wanted = {".gitignore", "dune-project", "lib/dune", "lib/keep/a.v", "lib/drop/b/dune"}
+wanted |= specs
 unwanted = {"lib/drop/a.v", "lib/drop/b/a.v", "other/a.v"}
 patterns = ["/*", "!/*/", "/lib/", "!/lib/*/", "/lib/keep/", "/lib/**/dune"]
+patterns += ["/projects/"]
+images = {n: f"host/{n}@sha256:{n[0] * 64}" for n in ("runner", "base")}
+spec = """assets:
+  bin:
+    release: v1
+    file: bin.zst
+    bytes: 1
+    sha256: aa
+    recipe:
+      release: v2
+      file: recipe.zst
+      bytes: 2
+      sha256: bb
+  src:
+    release: v3
+    file: src.zst
+    bytes: 3
+    sha256: cc
+"""
 
 
 def git(*args: str) -> str:
@@ -26,9 +49,35 @@ def commit() -> str:
 def pin(commit: str) -> None:
     url = Path("up").absolute().as_uri()
     Path("deps.toml").write_text(
-        f'[proofs]\nurl = "{url}"\ncommit = "{commit}"\n'
-        f"patterns = {json.dumps(patterns)}\n"
+        'memory = "1g"\njobs = 3\nqemu = "10.0.1"\n'
+        f'[proofs]\nurl = "{url}"\ncommit = "{commit}"\npydeps = "/deps"\n'
+        f"patterns = {json.dumps(patterns)}\n[images]\n"
+        + "".join(f'{n} = "{ref}"\n' for n, ref in images.items())
+        + "".join(
+            f'[binaries.{lib}]\nrelease = "v1"\nfile = "bin.zst"\nsha256 = "aa"\n'
+            for lib in libs
+        )
     )
+
+
+def docker(case: str = "") -> None:
+    exe = Path("docker")
+    exe.write_text(
+        f"""#!/bin/sh
+echo "$*" >> log
+case "$*" in
+{case}
+*verify-sha*) echo "oft verify-sha: 4 binaries, 0 problem(s)" ;;
+*qemu-riscv64*) echo "qemu-riscv64 version 10.0.1 (test)" ;;
+esac
+"""
+    )
+    exe.chmod(0o755)
+
+
+def calls() -> list[str]:
+    lines = Path("log").read_text().splitlines()
+    return [c for c in lines if c.startswith("run ")]
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +85,9 @@ def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     for f in wanted | unwanted:
         (tmp_path / "up" / f).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / "up" / f).write_text(f"# {f}\n")
+        (tmp_path / "up" / f).write_text(spec if f in specs else f"# {f}\n")
+    docker()
+    monkeypatch.setattr(runs, "docker", str(tmp_path / "docker"))
     git("init", "-q")
     git("config", "user.name", "test")
     git("config", "user.email", "test@example.com")
@@ -115,3 +166,67 @@ def test_module(
         runpy.run_module("linker", run_name="__main__")
     assert e.value.code == 0
     assert capsys.readouterr().out.startswith("fetch: pass")
+
+
+def test_pull() -> None:
+    docker('"--config "*) ls -A "$2" >> log ;;')
+    runs.fetch()
+    lines = [c.split() for c in Path("log").read_text().splitlines()[: len(images)]]
+    assert [c[2:] for c in lines] == [["pull", ref] for ref in images.values()]
+    assert all(c[0] == "--config" for c in lines)
+
+
+def test_network() -> None:
+    runs.fetch()
+    ran = calls()
+    online = [c for c in ran if "--network none" not in c]
+    assert [c.split("PYTHONPATH=")[1] for c in online] == [
+        f"/deps ./oft fetch {lib}" for lib in libs
+    ]
+    ca = f"src={runs.certs},dst={runs.certs},readonly -e SSL_CERT_FILE={runs.certs} "
+    assert [c for c in ran if ca in c] == online
+    Path("log").unlink()
+    runs.verify()
+    assert " pull " not in Path("log").read_text()
+    assert calls() == [c for c in ran if c not in online]
+
+
+def test_limits() -> None:
+    runs.fetch()
+    for c in calls():
+        for arg in (
+            "--rm --pull never",
+            "--ulimit stack=-1:-1",
+            f"-u {os.getuid()}:{os.getgid()} -e HOME=/tmp",
+            "--memory 1g --memory-swap 1g --cpus 3",
+            f"--mount type=bind,src={Path('vendor').absolute()},dst=/work -w /work",
+            f"{images['runner']} bash -c ulimit -s unlimited; ",
+        ):
+            assert f" {arg}" in c
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ('"image inspect host/base@"*) echo "none"; exit 1 ;;', "none"),
+        ('*"verify-sha b") echo "4 binaries, 0 problem(s)"; exit 1 ;;', "exit 1"),
+        ('*"verify-sha b") echo "20 binaries, 10 problem(s)" ;;', "10 problem"),
+        ('*qemu*) echo "qemu-riscv64 version 10.0.11 (test)" ;;', "qemu"),
+    ],
+)
+def test_container(case: str, error: str) -> None:
+    runs.fetch()
+    docker(case)
+    with pytest.raises(runs.Fail, match=error):
+        runs.verify()
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("v1", "v2"), ("bin.zst", "recipe.zst"), ("aa", "bb")]
+)
+def test_archive(old: str, new: str) -> None:
+    runs.fetch()
+    head, last = Path("deps.toml").read_text().split("[binaries.b]")
+    Path("deps.toml").write_text(f"{head}[binaries.b]{last.replace(old, new)}")
+    with pytest.raises(runs.Fail, match="vendor: other b archive"):
+        runs.verify()
