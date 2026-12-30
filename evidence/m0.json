@@ -1,0 +1,26 @@
+{
+  "milestone": "m0",
+  "command": "python -m linker evidence m0",
+  "inputs": {
+    "deps.toml": "sha256:2e98e2f2f6ca1a8e17d488696dcf01049867b00ef7b730d033b48c234649eecc",
+    "docker/Dockerfile": "sha256:49a30b0e604aa143580d5c915d6c62f0951991948bf8bc25ef34870c3858d1d6",
+    "linker/samples.py": "sha256:b58ee85a56388be55f2131e75f77f83ff4a722ed794b3390c45e851e01afb600"
+  },
+  "result": "pass",
+  "summary": {
+    "fetch --verify": {
+      "files": 27234
+    },
+    "rocq zlib": {
+      "seconds": 359,
+      "peak_bytes": 4238077952,
+      "jobs": 4
+    },
+    "run zlib/api-driver": {
+      "empty": 0,
+      "text": 0,
+      "random": 0,
+      "short": 2
+    }
+  }
+}
