@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [lint, types, tests, audit, workflows, policy]
+        gate: [lint, types, tests, build, audit, workflows, evidence, policy]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

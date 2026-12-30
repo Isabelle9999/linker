@@ -1,3 +1,5 @@
+import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -21,7 +23,11 @@ def git(*args: str, cwd: Path) -> str:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     files = git("ls-files", "--cached", "--others", "--exclude-standard", cwd=root)
-    for f in files.splitlines():
+    # the gates and what they need, so a change elsewhere cannot break these tests
+    own = re.compile(
+        r"[^/]*(?<!deps\.toml)|\.github/.*|linker/__init__\.py|tests/test_check\.py"
+    )
+    for f in filter(own.fullmatch, files.splitlines()):
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / f, tmp_path / f)
     monkeypatch.chdir(tmp_path)
@@ -35,7 +41,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.mark.usefixtures("repo")
 def test_clean() -> None:
-    assert check.main(["lint", "types", "workflows", "policy"]) == 0
+    gates = ["lint", "types", "build", "workflows", "evidence", "policy"]
+    assert check.main(gates) == 0
 
 
 @pytest.mark.parametrize(
@@ -62,6 +69,11 @@ def test_clean() -> None:
             "ruff==0.17.8\n",
             "requirement ruff==0.17.8 does not contain a hash",
         ),
+        ("build", "linker/a.py", 'x = "\\d"\n', "invalid escape sequence"),
+        ("build", "linker/a.py", "import nothing\n", "No module named 'nothing'"),
+        ("audit", "deps.toml", '[images]\na = "b:latest"\n', "image a has no digest"),
+        ("audit", "docker/Dockerfile", "FROM debian:13\n", "debian:13 has no digest"),
+        ("evidence", "evidence/a.json", "{}\n", "not a record: KeyError('inputs')"),
         (
             "workflows",
             ".github/workflows/a.yml",
@@ -130,6 +142,44 @@ def test_subject(
 def test_ids() -> None:
     Path("a.txt").write_text("-O2\nD17b/DP\nx10\nevidence/m1.json\n")
     assert check.main(["policy"]) == 0
+
+
+def test_images(repo: Path) -> None:
+    pin = "@sha256:" + "0" * 64
+    (repo / "docker").mkdir()
+    (repo / "docker/Dockerfile").write_text(
+        f"FROM debian{pin} AS a\nRUN true\nFROM a\n"
+    )
+    (repo / "deps.toml").write_text(f'[images]\na = "b{pin}"\n')
+    assert check.images() == ""
+
+
+def test_evidence(repo: Path) -> None:
+    def write(**change: object) -> str:
+        record: dict[str, object] = {
+            "milestone": "a",
+            "command": "python -m linker evidence a",
+            "inputs": inputs,
+            "result": "pass",
+            "summary": {"seconds": 1},
+        }
+        (repo / "evidence/a.json").write_text(json.dumps(record | change))
+        return check.evidence()
+
+    (repo / "evidence").mkdir()
+    (repo / "deps.toml").write_text("a = 1\n")
+    digest = hashlib.sha256(b"a = 1\n").hexdigest()
+    inputs = {"deps.toml": f"sha256:{digest}"}
+    assert write() == ""
+    assert "no passing run" in write(result="fail")
+    assert "no passing run" in write(summary={})
+    assert "milestone is b" in write(milestone="b")
+    assert "deps.toml is not an input" in write(inputs={})
+    assert "runs/log is not in the repository" in write(
+        inputs=inputs | {"runs/log": "sha256:0"}
+    )
+    (repo / "deps.toml").write_text("a = 2\n")
+    assert "stale, deps.toml changed" in write()
 
 
 def test_missing(

@@ -19,7 +19,7 @@ select = ["B", "E", "F", "I", "PT", "RUF", "SIM", "UP", "W"]
 [tool.pyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.11"
-include = ["check.py", "tests"]
+include = ["check.py", "linker", "tests"]
 
 [tool.pytest.ini_options]
 addopts = "--strict-config --strict-markers"

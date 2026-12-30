@@ -1,7 +1,11 @@
+import hashlib
+import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
+from typing import Any
 
 tools = Path(sys.executable).parent
 
@@ -28,10 +32,74 @@ def tests() -> str:
     return run("pytest", "-q", "--cov", "--cov-report=term-missing")
 
 
-def audit() -> str:
+def build() -> str:
+    walk = (
+        "import importlib, linker, pkgutil\n"
+        "for m in pkgutil.walk_packages(linker.__path__, 'linker.'):\n"
+        "    if not m.name.endswith('__main__'):\n"
+        "        importlib.import_module(m.name)\n"
+    )
     return run(
+        "python", "-W", "error", "-m", "compileall", "-qf", "linker", "check.py"
+    ) + run("python", "-W", "error", "-c", walk)
+
+
+def images() -> str:
+    pinned = re.compile(r"\S+@sha256:[0-9a-f]{64}")
+    found: list[str] = []
+    if Path("deps.toml").exists():
+        deps: dict[str, Any] = tomllib.loads(Path("deps.toml").read_text())
+        refs: dict[str, str] = deps.get("images", {})
+        found += [
+            f"deps.toml: image {name} has no digest\n"
+            for name, ref in refs.items()
+            if not pinned.fullmatch(ref)
+        ]
+    for path in sorted(Path("docker").glob("*")):
+        stages = {"scratch"}
+        for line in path.read_text().splitlines():
+            m = re.match(r"(?i)from\s+(?:--\S+\s+)?(\S+)(?:\s+as\s+(\S+))?", line)
+            if m and m[1] not in stages and not pinned.fullmatch(m[1]):
+                found.append(f"{path}: image {m[1]} has no digest\n")
+            if m and m[2]:
+                stages.add(m[2])
+    return "".join(found)
+
+
+def audit() -> str:
+    return images() + run(
         "pip-audit", "--disable-pip", "--require-hashes", "-r", "requirements-dev.txt"
     )
+
+
+def evidence() -> str:
+    found: list[str] = []
+    tracked = set(
+        git("ls-files", "--cached", "--others", "--exclude-standard").split("\n")
+    )
+    for path in sorted(Path("evidence").glob("*")):
+        try:
+            record: dict[str, Any] = json.loads(path.read_text())
+            inputs: dict[str, str] = record["inputs"]
+            command, result, summary = (
+                record[k] for k in ("command", "result", "summary")
+            )
+            name = record["milestone"]
+        except (ValueError, KeyError, TypeError) as e:
+            found.append(f"{path}: not a record: {e!r}\n")
+            continue
+        if path.name != f"{name}.json":
+            found.append(f"{path}: milestone is {name}\n")
+        if result != "pass" or not command or not summary:
+            found.append(f"{path}: no passing run recorded\n")
+        if "deps.toml" not in inputs:
+            found.append(f"{path}: deps.toml is not an input\n")
+        for f, want in inputs.items():
+            if f not in tracked or not Path(f).is_file():
+                found.append(f"{path}: input {f} is not in the repository\n")
+            elif want != f"sha256:{hashlib.sha256(Path(f).read_bytes()).hexdigest()}":
+                found.append(f"{path}: stale, {f} changed\n")
+    return "".join(found)
 
 
 def workflows() -> str:
@@ -96,8 +164,10 @@ gates = {
     "lint": lint,
     "types": types,
     "tests": tests,
+    "build": build,
     "audit": audit,
     "workflows": workflows,
+    "evidence": evidence,
     "policy": policy,
 }
 
