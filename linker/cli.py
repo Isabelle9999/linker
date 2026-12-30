@@ -17,6 +17,8 @@ def main(argv: list[str]) -> int:
     run.add_argument(
         "--samples", action="store_true", required=True, help="on small known inputs"
     )
+    evidence = subs.add_parser("evidence", help="record the heavy runs of a milestone")
+    evidence.add_argument("milestone", choices=list(runs.heavy))
     args = parser.parse_args(argv)
     name = args.command
     try:
@@ -26,6 +28,9 @@ def main(argv: list[str]) -> int:
         elif name == "run":
             name = f"run {args.program}"
             counts = runs.samples(args.program)
+        elif name == "evidence":
+            name = f"evidence {args.milestone}"
+            counts = runs.evidence(args.milestone)
         else:
             counts = runs.verify() if args.verify else runs.fetch()
     except runs.Fail as e:

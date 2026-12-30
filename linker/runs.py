@@ -1,26 +1,21 @@
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import tomllib
 from pathlib import Path
-from random import Random
 from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
+
+from linker.samples import inputs
 
 tree = "vendor"
 src = "vendor/src/zlib"
 docker = "/usr/bin/docker"
 certs = "/etc/ssl/certs/ca-certificates.crt"
-# data, exit, output
-inputs = {
-    "empty": (bytes(6), 0, ""),
-    "text": (bytes(6) + b"hello hello hello", 0, ""),
-    "random": (bytes(6) + Random(0).randbytes(4000), 0, ""),
-    "short": (bytes(3), 2, "input shorter than header"),
-}
 
 
 class Fail(Exception):
@@ -218,3 +213,42 @@ def samples(name: str) -> dict[str, int]:
     if bad:
         raise Fail("\n".join(bad))
     return seen
+
+
+# inputs, runs
+heavy = {
+    "m0": (
+        ("deps.toml", "docker/Dockerfile", "linker/samples.py"),
+        {
+            "fetch --verify": lambda: verify(),
+            "rocq zlib": lambda: rocq("zlib", clean=True),
+            "run zlib/api-driver": lambda: samples("zlib/api-driver"),
+        },
+    ),
+}
+
+
+def digests(files: tuple[str, ...]) -> dict[str, str]:
+    return {
+        f: f"sha256:{hashlib.sha256(Path(f).read_bytes()).hexdigest()}" for f in files
+    }
+
+
+def evidence(name: str) -> dict[str, int]:
+    files, calls = heavy[name]
+    before = digests(files)
+    summary = {key: call() for key, call in calls.items()}
+    after = digests(files)
+    if changed := [f for f in files if after[f] != before[f]]:
+        raise Fail(f"{', '.join(changed)}: changed during the runs")
+    record = {
+        "milestone": name,
+        "command": f"python -m linker evidence {name}",
+        "inputs": before,
+        "result": "pass",
+        "summary": summary,
+    }
+    path = Path(f"evidence/{name}.json")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(record, indent=2) + "\n")
+    return {"runs": len(summary)}
