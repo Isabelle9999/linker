@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import subprocess
@@ -7,6 +8,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 tree = "vendor"
+src = "vendor/src/zlib"
 docker = "/usr/bin/docker"
 certs = "/etc/ssl/certs/ca-certificates.crt"
 
@@ -22,8 +24,8 @@ def run(*args: str) -> str:
     return p.stdout
 
 
-def git(*args: str) -> str:
-    return run("git", "-C", tree, "--git-dir=.git", "--work-tree=.", *args)
+def git(*args: str, at: str = tree) -> str:
+    return run("git", "-C", at, "--git-dir=.git", "--work-tree=.", *args)
 
 
 def deps() -> dict[str, Any]:
@@ -55,6 +57,16 @@ def oft(*args: str, net: bool = False) -> str:
     return box("runner", f"PYTHONPATH={path} ./oft {' '.join(args)}", net)
 
 
+def patches() -> None:
+    have = {
+        str(p.relative_to(tree)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in Path(tree).glob("projects/zlib/patches/*.patch")
+    }
+    if diff := have.items() ^ deps()["zlib"]["patches"].items():
+        names = "".join(f"{n}\n" for n in sorted({n for n, _ in diff}))
+        raise Fail(f"{names}{tree}: other patches")
+
+
 def verify() -> dict[str, int]:
     pins = deps()
     pin = pins["proofs"]
@@ -65,6 +77,18 @@ def verify() -> dict[str, int]:
         raise Fail(f"{tree}: other patterns")
     if changed := git("status", "--porcelain"):
         raise Fail(f"{changed}{tree}: changed")
+    patches()
+    z = pins["zlib"]
+    head = git("rev-parse", "HEAD", at=src).strip()
+    if head != z["commit"]:
+        raise Fail(f"{src}: at {head}, not {z['commit']}")
+    if changed := git("diff", "--name-only", at=src) + git(
+        "ls-files", "--others", at=src
+    ):
+        raise Fail(f"{changed}{src}: changed")
+    have = git("write-tree", at=src).strip()
+    if have != z["tree"]:
+        raise Fail(f"{src}: tree {have}, not {z['tree']}")
     for ref in pins["images"].values():
         run(docker, "image", "inspect", ref)
     for lib, b in pins["binaries"].items():
@@ -97,6 +121,14 @@ def fetch() -> dict[str, int]:
     git("fetch", "--depth", "1", "--filter=blob:none", "origin", pin["commit"])
     git("sparse-checkout", "set", "--no-cone", *pin["patterns"])
     git("checkout", "-q", "--detach", "FETCH_HEAD")
+    Path(tree, ".git/info/exclude").write_text("/src/\n")
+    patches()
+    z = pins["zlib"]
+    run("git", "init", "-q", src)
+    git("config", "remote.origin.url", z["url"], at=src)
+    git("fetch", "--depth", "1", "origin", z["commit"], at=src)
+    git("checkout", "-q", "-f", "--detach", "FETCH_HEAD", at=src)
+    git("apply", "--index", str(Path(tree, z["apply"]).absolute()), at=src)
     # no login
     with TemporaryDirectory() as empty:
         for ref in pins["images"].values():

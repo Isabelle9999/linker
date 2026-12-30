@@ -53,6 +53,23 @@ zlib-api-driver = "3de439eaddb18f04bdf05e5bdd184489a074a8e5"
 [zlib]
 url = "https://github.com/madler/zlib"
 commit = "99623ef7097352da7993ba614161fd6a311e046e"
+tree = "814d4eb422f054992e6bde6667da09d8748b65fc"
+apply = "projects/zlib/patches/zlib-checksum_fuzzer.0001-inflate-memerr-totals.patch"
+
+[zlib.patches]
+"projects/zlib/patches/zlib-checksum_fuzzer.0001-inflate-memerr-totals.patch" = "4092e42e50efa4ff6804d8bb9d1094008a7533eb43a1e6cd299145fc58d87014"
+"projects/zlib/patches/zlib-compress_fuzzer.0001-oss-fuzz-16582.patch" = "86b2a60a857b390112ae2c9861239023ff3bc0e076855b238b23deac06f81911"
+"projects/zlib/patches/zlib-gzio_fuzzer.0001-inflate-memerr-totals.patch" = "4092e42e50efa4ff6804d8bb9d1094008a7533eb43a1e6cd299145fc58d87014"
+"projects/zlib/patches/zlib-gzio_fuzzer.0002-gzseek-after-pushback.patch" = "5ed509604e4fe644ab757b7f84cc435acd4a6c903d33d12dd8d3b0b84701614d"
+"projects/zlib/patches/zlib-gzio_fuzzer.0003-oss-fuzz-16316.patch" = "e5ef8c228e95b04a780a8503f99d4a784de05929b06d82e8fd6e6dba842ff3c0"
+"projects/zlib/patches/zlib-gzio_fuzzer.0004-oss-fuzz-16411.patch" = "1fb11c086e4b25366679dfbb76f6c94cba7c3ea5fa4e4991735be126483adf70"
+"projects/zlib/patches/zlib-minigzip_fuzzer.0002-oss-fuzz-16428.patch" = "14c07eb4fa20d22731c990453538c4f77f69e9eda63b56c1ff49754c8d677636"
+"projects/zlib/patches/zlib-minigzip_fuzzer.0003-oss-fuzz-16429.patch" = "3aa6a715c6f40375527941e2da7451c95f148f5b8b0d6aadf0a82c58df101a7b"
+"projects/zlib/patches/zlib-minigzip_fuzzer.0004-uncompress-failure-skips-check.patch" = "1c1bb4839fa1422a1885ffcad9d94014e671c9058f2c5e7a1b8795d883c81a05"
+"projects/zlib/patches/zlib-sysfail_fuzzer.0001-inflate-memerr-totals.patch" = "4092e42e50efa4ff6804d8bb9d1094008a7533eb43a1e6cd299145fc58d87014"
+"projects/zlib/patches/zlib-sysfail_fuzzer.0002-gz_fetch-copy-partial-output-after-read-error.patch" = "b4f639d593e49961eece03f20e82d4e3df0b966ea0820d926651601b6bd4288d"
+"projects/zlib/patches/zlib-sysfail_fuzzer.0003-gzseek64-overflow-after-initial-pushback.patch" = "deb5cfcea724ffd480e2418e89242a4b8b6e9b77a3e2c610b6f890d1c931a127"
+"projects/zlib/patches/zlib-sysfail_fuzzer.0004-gzwrite-finish-reset-on-failed-write.patch" = "b9e4b8a7249203792c17889963e39186176dbbaf880fff0ccbd86c971862b6b8"
 
 [binaries.zlib]
 file = "zlib-bin.tar.zst"
