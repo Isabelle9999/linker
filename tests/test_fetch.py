@@ -1,15 +1,18 @@
 import hashlib
 import json
 import os
+import re
 import runpy
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from linker import cli, runs
 
+root = Path(__file__).parent.parent
 libs = ["a", "b"]
 specs = {f"projects/{lib}/project.yaml" for lib in libs}
 wanted = {".gitignore", "dune-project", "lib/dune", "lib/keep/a.v", "lib/drop/b/dune"}
@@ -77,7 +80,7 @@ def pin(commit: str) -> None:
 
 
 def docker(case: str = "") -> None:
-    exe = Path("docker")
+    exe = Path("fake")
     exe.write_text(
         f"""#!/bin/sh
 echo "$*" >> log
@@ -104,7 +107,9 @@ def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         text = spec if f in specs else patches.get(f, f"# {f}\n")
         (tmp_path / "up" / f).write_text(text)
     docker()
-    monkeypatch.setattr(runs, "docker", str(tmp_path / "docker"))
+    monkeypatch.setattr(runs, "docker", str(tmp_path / "fake"))
+    Path("docker").mkdir()
+    Path("docker/Dockerfile").write_text("FROM scratch\n")
     Path("lib").mkdir()
     for at in ("lib", "up"):
         git("init", "-q", at=at)
@@ -291,3 +296,45 @@ def test_other_source(key: str, error: str) -> None:
     Path("deps.toml").write_text(deps.replace(runs.deps()["zlib"][key], "0" * 40))
     with pytest.raises(runs.Fail, match=f"vendor/src/zlib: {error} .*, not 0"):
         runs.verify()
+
+
+def test_build() -> None:
+    runs.fetch()
+    digest = hashlib.sha256(Path("docker/Dockerfile").read_bytes()).hexdigest()
+    built = [c for c in Path("log").read_text().splitlines() if c.startswith("build ")]
+    assert built == [f"build -t linker-build:{digest[:12]} docker"]
+
+
+def test_rebuild() -> None:
+    docker('"image inspect linker-build:"*) grep -qx "build -t $3 docker" log ;;')
+    runs.fetch()
+    runs.verify()
+    Path("docker/Dockerfile").write_text("FROM scratch\nRUN true\n")
+    with pytest.raises(runs.Fail, match="exit 1"):
+        runs.verify()
+    runs.fetch()
+    runs.verify()
+
+
+def test_dockerfile() -> None:
+    text = (root / "docker/Dockerfile").read_text()
+    pins = tomllib.loads((root / "deps.toml").read_text())
+    refs = [pins["images"][n] for n in ("python", "base")]
+    qemu = pins["packages"]["qemu-user"]
+    assert re.findall(r"(?im)^from\s+(\S+)", text) == refs
+    version = (root / ".python-version").read_text().strip()
+    assert refs[0].startswith(f"python:{version}-")
+    assert re.findall(r"(?m)^ARG snapshot=(.*)$", text) == [pins["snapshot"]]
+    assert set(re.findall(r"https?://[^\s'\"]+", text)) == {
+        "http://snapshot.debian.org/archive/debian/${snapshot}",
+        "http://snapshot.debian.org/archive/debian-security/${snapshot}",
+        qemu["url"],
+    }
+    deb = "/tmp/qemu-user.deb"
+    check = f"RUN echo '{qemu['sha256']}  {deb}' | sha256sum -c && \\\n"
+    assert f"\nADD {qemu['url']} {deb}\n{check}    dpkg -i {deb} && " in text
+    assert " > /etc/apt/sources.list.d/debian.sources " in text
+    updates = re.findall(r"apt-get update(.*)", text)
+    assert updates
+    assert all(u.startswith(" --error-on=any ") for u in updates)
+    assert re.findall(r"'version (\S+) '", text) == [pins["qemu"]]

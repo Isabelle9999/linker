@@ -67,6 +67,11 @@ def patches() -> None:
         raise Fail(f"{names}{tree}: other patches")
 
 
+def tag() -> str:
+    digest = hashlib.sha256(Path("docker/Dockerfile").read_bytes()).hexdigest()
+    return f"linker-build:{digest[:12]}"
+
+
 def verify() -> dict[str, int]:
     pins = deps()
     pin = pins["proofs"]
@@ -89,7 +94,7 @@ def verify() -> dict[str, int]:
     have = git("write-tree", at=src).strip()
     if have != z["tree"]:
         raise Fail(f"{src}: tree {have}, not {z['tree']}")
-    for ref in pins["images"].values():
+    for ref in (*pins["images"].values(), tag()):
         run(docker, "image", "inspect", ref)
     for lib, b in pins["binaries"].items():
         want = (
@@ -133,6 +138,7 @@ def fetch() -> dict[str, int]:
     with TemporaryDirectory() as empty:
         for ref in pins["images"].values():
             run(docker, "--config", empty, "pull", ref)
+    run(docker, "build", "-t", tag(), "docker")
     for lib in pins["binaries"]:
         oft("fetch", lib, net=True)
     return verify()

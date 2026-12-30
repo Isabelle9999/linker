@@ -1,6 +1,8 @@
 memory = "8g"
 jobs = 4
 qemu = "10.0.11"
+# same as base
+snapshot = "20261218T000000Z"
 
 [images]
 checker = "ghcr.io/theorem-labs/oss-fuzz-theorems-checker@sha256:dbe610615b7e22cf20e45ac04c0740b05ce9d1ad4211006abf546f845fc3f12f"
@@ -8,6 +10,12 @@ checker-zlib = "ghcr.io/theorem-labs/oss-fuzz-theorems-checker@sha256:7e7fbd7eab
 toolchain = "ghcr.io/theorem-labs/oss-fuzz-theorems-toolchain@sha256:6a6b4816865c7ec61801ae0fcab6d9c81a599ffcb20616576a9c668abd8b0a7b"
 runner = "ghcr.io/theorem-labs/oss-fuzz-theorems-runner@sha256:3dfef99e63dd3efa3b8097fdb8dcf8399a4c5af00bbd05cd41805215f15e8602"
 base = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+python = "python:3.11-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d"
+
+# archive has 10.0.13
+[packages.qemu-user]
+url = "https://snapshot.debian.org/file/a0eaa62f815efb2361d43b1e3f8011c17ad9123a"
+sha256 = "6b6fea55551fbcc1eb30e146ad5abdfbb49f8fa8c5998016242126de4d7f80df"
 
 [proofs]
 url = "https://github.com/theorem-labs/oss-verify-proofs"
