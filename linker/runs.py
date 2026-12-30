@@ -89,6 +89,15 @@ def verify() -> dict[str, int]:
     if changed := git("status", "--porcelain"):
         raise Fail(f"{changed}{tree}: changed")
     patches()
+    for name, path in (
+        ("programs", "release.yaml"),
+        ("zlib-api-driver", "projects/zlib/api-driver/harness.yaml"),
+    ):
+        want = pins["models"][name]
+        text = Path(tree, path).read_text()
+        # own block
+        if not re.search(f"^semantics:\n(  .+\n)*  commit: {want}$", text, re.M):
+            raise Fail(f"{tree}/{path}: model not {want}")
     z = pins["zlib"]
     head = git("rev-parse", "HEAD", at=src).strip()
     if head != z["commit"]:

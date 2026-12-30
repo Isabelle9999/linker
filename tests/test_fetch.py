@@ -24,6 +24,14 @@ patches = {
     for new in ("new", "other")
 }
 wanted |= patches.keys()
+models = {
+    path: f"library:\n  commit: {old}\nsemantics:\n  name: a\n  commit: {new}\n"
+    for path, old, new in (
+        ("release.yaml", "a1", "a2"),
+        ("projects/zlib/api-driver/harness.yaml", "b1", "b2"),
+    )
+}
+wanted |= models.keys()
 unwanted = {"lib/drop/a.v", "lib/drop/b/a.v", "other/a.v"}
 patterns = ["/*", "!/*/", "/lib/", "!/lib/*/", "/lib/keep/", "/lib/**/dune"]
 patterns += ["/projects/"]
@@ -64,7 +72,8 @@ def pin(commit: str) -> None:
         f'[proofs]\nurl = "{url}"\ncommit = "{commit}"\npydeps = "/deps"\n'
         f"patterns = {json.dumps(patterns)}\n[images]\n"
         + "".join(f'{n} = "{ref}"\n' for n, ref in images.items())
-        + f'[zlib]\nurl = "{Path("lib").absolute().as_uri()}"\n'
+        + '[models]\nprograms = "a2"\nzlib-api-driver = "b2"\n'
+        f'[zlib]\nurl = "{Path("lib").absolute().as_uri()}"\n'
         f'commit = "{git("rev-parse", "HEAD~1", at="lib")}"\n'
         f'tree = "{git("rev-parse", "HEAD^{tree}", at="lib")}"\n'
         'apply = "projects/zlib/patches/new.patch"\n[zlib.patches]\n'
@@ -104,7 +113,7 @@ def up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     for f in wanted | unwanted:
         (tmp_path / "up" / f).parent.mkdir(parents=True, exist_ok=True)
-        text = spec if f in specs else patches.get(f, f"# {f}\n")
+        text = spec if f in specs else (patches | models).get(f, f"# {f}\n")
         (tmp_path / "up" / f).write_text(text)
     docker()
     monkeypatch.setattr(runs, "docker", str(tmp_path / "fake"))
@@ -239,7 +248,10 @@ def test_limits() -> None:
         ('"image inspect host/base@"*) echo "none"; exit 1 ;;', "none"),
         ('*"verify-sha b") echo "4 binaries, 0 problem(s)"; exit 1 ;;', "exit 1"),
         ('*"verify-sha b") echo "20 binaries, 10 problem(s)" ;;', "10 problem"),
-        ('*qemu*) echo "qemu-riscv64 version 10.0.11 (test)" ;;', "qemu"),
+        (
+            '*"qemu-riscv64 --version") echo "qemu-riscv64 version 10.0.11 (test)" ;;',
+            "qemu: not 10.0.1$",
+        ),
     ],
 )
 def test_container(case: str, error: str) -> None:
@@ -257,6 +269,21 @@ def test_archive(old: str, new: str) -> None:
     head, last = Path("deps.toml").read_text().split("[binaries.b]")
     Path("deps.toml").write_text(f"{head}[binaries.b]{last.replace(old, new)}")
     with pytest.raises(runs.Fail, match="vendor: other b archive"):
+        runs.verify()
+
+
+@pytest.mark.parametrize(
+    ("path", "old", "new"),
+    [
+        ("release.yaml", "a2", "a1"),
+        ("projects/zlib/api-driver/harness.yaml", "b2", "b1"),
+    ],
+)
+def test_models(path: str, old: str, new: str) -> None:
+    runs.fetch()
+    deps = Path("deps.toml").read_text()
+    Path("deps.toml").write_text(deps.replace(f'"{old}"', f'"{new}"'))
+    with pytest.raises(runs.Fail, match=f"^vendor/{path}: model not {new}$"):
         runs.verify()
 
 
