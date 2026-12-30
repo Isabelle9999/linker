@@ -88,3 +88,8 @@ sha256 = "4ec9158d23b89c9fba31d0663a2634fdce346ff62c71ba86f1fadca441ac04ca"
 file = "bzip2-bin.tar.zst"
 release = "v2026.10.0"
 sha256 = "9b0fb3cb02a8dd5920803ffd90e4f358b8fe002f7f0a909b97e3eada82d8892d"
+
+[statements.zlib]
+image = "checker-zlib"
+dir = "projects/zlib/api-driver/proofs/lib/asan_agrees/D17b/DP/Tr2/Sp"
+files = ["ZdStmtDP.v", "ZdStmt2DP.v", "ZiStmtDP.v", "ZiStmt2DP.v"]

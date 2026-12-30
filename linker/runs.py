@@ -1,10 +1,12 @@
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from typing import Any
 
 tree = "vendor"
@@ -142,3 +144,37 @@ def fetch() -> dict[str, int]:
     for lib in pins["binaries"]:
         oft("fetch", lib, net=True)
     return verify()
+
+
+def rocq(lib: str, clean: bool = False) -> dict[str, int]:
+    pins = deps()
+    if lib not in pins["statements"]:
+        raise Fail(f"deps.toml: no statements for {lib}")
+    pin = pins["statements"][lib]
+    built = Path(tree, "_build")
+    # for evidence
+    if clean and built.exists():
+        shutil.rmtree(built)
+    state = f"{built}: {'reused' if built.exists() else 'empty'}\n"
+    print(state, end="")
+    targets = " ".join(f"{pin['dir']}/{f}o" for f in pin["files"])
+    log = Path(f"runs/rocq-{lib}.log")
+    log.parent.mkdir(exist_ok=True)
+    start = monotonic()
+    try:
+        out = box(
+            pin["image"],
+            f"DUNE_CACHE=disabled dune build --root /work -j {pins['jobs']} {targets}"
+            " 2>&1; s=$?; "
+            "cat /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak; exit $s",
+        )
+    except Fail as e:
+        with log.open("a") as f:
+            f.write(f"{state}{e}\n")
+        raise Fail("\n".join(str(e).splitlines()[-30:])) from None
+    seconds = round(monotonic() - start)
+    peak = int(out.splitlines()[-1])
+    counts = {"seconds": seconds, "peak_bytes": peak, "jobs": pins["jobs"]}
+    with log.open("a") as f:
+        f.write(f"{state}{out}{', '.join(f'{k} {n}' for k, n in counts.items())}\n")
+    return counts

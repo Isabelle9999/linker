@@ -8,12 +8,21 @@ def main(argv: list[str]) -> int:
     subs = parser.add_subparsers(dest="command", required=True)
     fetch = subs.add_parser("fetch", help="fetch the pinned inputs")
     fetch.add_argument("--verify", action="store_true", help="only check, offline")
+    rocq = subs.add_parser("rocq", help="build proofs in the checker image")
+    rocq.add_argument(
+        "--statements", metavar="lib", required=True, help="only its statement files"
+    )
     args = parser.parse_args(argv)
+    name = args.command
     try:
-        counts = runs.verify() if args.verify else runs.fetch()
+        if name == "rocq":
+            name = f"rocq {args.statements}"
+            counts = runs.rocq(args.statements)
+        else:
+            counts = runs.verify() if args.verify else runs.fetch()
     except runs.Fail as e:
         print(e)
-        print(f"{args.command}: fail")
+        print(f"{name}: fail")
         return 1
-    print(f"{args.command}: pass", *(f"{k} {n}" for k, n in counts.items()), sep=", ")
+    print(f"{name}: pass", *(f"{k} {n}" for k, n in counts.items()), sep=", ")
     return 0
