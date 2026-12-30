@@ -12,8 +12,8 @@
       "files": 27234
     },
     "rocq zlib": {
-      "seconds": 359,
-      "peak_bytes": 4238077952,
+      "seconds": 313,
+      "peak_bytes": 4474298368,
       "jobs": 4
     },
     "run zlib/api-driver": {
