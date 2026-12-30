@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tomllib
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
@@ -13,6 +14,13 @@ tree = "vendor"
 src = "vendor/src/zlib"
 docker = "/usr/bin/docker"
 certs = "/etc/ssl/certs/ca-certificates.crt"
+# data, exit, output
+inputs = {
+    "empty": (bytes(6), 0, ""),
+    "text": (bytes(6) + b"hello hello hello", 0, ""),
+    "random": (bytes(6) + Random(0).randbytes(4000), 0, ""),
+    "short": (bytes(3), 2, "input shorter than header"),
+}
 
 
 class Fail(Exception):
@@ -34,7 +42,7 @@ def deps() -> dict[str, Any]:
     return tomllib.loads(Path("deps.toml").read_text())
 
 
-def box(image: str, command: str, net: bool = False) -> str:
+def box(image: str, command: str, net: bool = False, mount: str = "") -> str:
     pins = deps()
     cap = pins["memory"]
     ca = f"type=bind,src={certs},dst={certs},readonly"
@@ -49,6 +57,7 @@ def box(image: str, command: str, net: bool = False) -> str:
         *("-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"),
         *("--memory", cap, "--memory-swap", cap, "--cpus", str(pins["jobs"])),
         *("--mount", f"type=bind,src={Path(tree).absolute()},dst=/work"),
+        *(("--mount", mount) if mount else ()),
         *("-w", "/work", pins["images"][image]),
         *("bash", "-c", f"ulimit -s unlimited; {command}"),
     )
@@ -178,3 +187,34 @@ def rocq(lib: str, clean: bool = False) -> dict[str, int]:
     with log.open("a") as f:
         f.write(f"{state}{out}{', '.join(f'{k} {n}' for k, n in counts.items())}\n")
     return counts
+
+
+def samples(name: str) -> dict[str, int]:
+    lib, prog = name.split("/")
+    path = Path("runs/samples")
+    path.mkdir(parents=True, exist_ok=True)
+    mount = f"type=bind,src={path.absolute()},dst=/samples,readonly"
+    seen: dict[str, int] = {}
+    bad: list[str] = []
+    with Path(f"runs/run-{lib}-{prog}.log").open("a") as f:
+        for key, (data, want, text) in inputs.items():
+            Path(path, key).write_bytes(data)
+            try:
+                out = box(
+                    "runner",
+                    f"qemu-riscv64 projects/{lib}/bin/{prog}/{prog}.plain"
+                    f" /samples/{key} 2>&1; printf '\\n%s' $?",
+                    mount=mount,
+                )
+            except Fail as e:
+                f.write(f"{e}\n")
+                raise
+            head, _, code = out.rpartition("\n")
+            seen[key] = int(code)
+            line = f"{head}\n{key}: exit {code}, wanted {want} {text}".strip()
+            f.write(f"{line}\n")
+            if seen[key] != want or text not in head:
+                bad.append(line)
+    if bad:
+        raise Fail("\n".join(bad))
+    return seen

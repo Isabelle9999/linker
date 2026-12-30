@@ -12,12 +12,20 @@ def main(argv: list[str]) -> int:
     rocq.add_argument(
         "--statements", metavar="lib", required=True, help="only its statement files"
     )
+    run = subs.add_parser("run", help="run a published program under qemu-riscv64")
+    run.add_argument("program", choices=["zlib/api-driver"])
+    run.add_argument(
+        "--samples", action="store_true", required=True, help="on small known inputs"
+    )
     args = parser.parse_args(argv)
     name = args.command
     try:
         if name == "rocq":
             name = f"rocq {args.statements}"
             counts = runs.rocq(args.statements)
+        elif name == "run":
+            name = f"run {args.program}"
+            counts = runs.samples(args.program)
         else:
             counts = runs.verify() if args.verify else runs.fetch()
     except runs.Fail as e:
