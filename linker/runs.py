@@ -91,6 +91,10 @@ def verify() -> dict[str, int]:
         raise Fail(f"{tree}: other patterns")
     if Path(tree, ".git/info/exclude").read_text() != ignores:
         raise Fail(f"{tree}: other ignores")
+    # dune writes _build
+    paths = (":(glob)**/.gitignore", ":(exclude)_build")
+    if hidden := git("ls-files", "--others", "--", *paths):
+        raise Fail(f"{hidden}{tree}: other ignores")
     if changed := git("status", "--porcelain", "--untracked-files=all"):
         raise Fail(f"{changed}{tree}: changed")
     patches()

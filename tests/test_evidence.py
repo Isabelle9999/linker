@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import check
-from linker import cli, runs
+from linker import cli, runs, samples
 
 root = Path(__file__).parent.parent
 files = ["deps.toml", "docker/Dockerfile", "linker/samples.py"]
@@ -109,5 +109,19 @@ def test_committed() -> None:
     paths = list((root / "evidence").glob("*.json"))
     assert paths
     for path in paths:
-        inputs, _ = runs.heavy[path.stem]
-        assert list(json.loads(path.read_text())["inputs"]) == list(inputs)
+        name = path.stem
+        inputs, calls = runs.heavy[name]
+        old = json.loads(path.read_text())
+        assert old["command"] == f"python -m linker evidence {name}"
+        assert list(old["inputs"]) == list(inputs)
+        assert list(old["summary"]) == list(calls)
+
+
+def test_results() -> None:
+    summary = json.loads((root / record).read_text())["summary"]
+    assert {k: list(v) for k, v in summary.items()} == {
+        k: list(v) for k, v in counts.items()
+    }
+    assert all(summary["rocq zlib"].values())
+    wanted = {k: code for k, (_, code, _) in samples.inputs.items()}
+    assert summary["run zlib/api-driver"] == wanted

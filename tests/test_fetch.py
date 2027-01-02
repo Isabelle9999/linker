@@ -211,6 +211,22 @@ def test_ignores(text: str) -> None:
         runs.fetch()
 
 
+@pytest.mark.parametrize("path", ["lib/keep", "lib/new"])
+def test_hidden(path: str) -> None:
+    runs.fetch()
+    # build output
+    for at in ("_build", path):
+        Path("vendor", at).mkdir(exist_ok=True)
+        assert runs.verify() == {"files": len(wanted)}
+        Path("vendor", at, ".gitignore").write_text("*\n")
+        Path("vendor", at, "dune").write_text("(rule)\n")
+    for call in (runs.verify, runs.fetch):
+        with pytest.raises(
+            runs.Fail, match=rf"^{path}/\.gitignore\nvendor: other ignores$"
+        ):
+            call()
+
+
 def test_no_git() -> None:
     # outer repository
     runs.run("git", "init", "-q")
