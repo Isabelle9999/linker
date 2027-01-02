@@ -148,10 +148,28 @@ def test_images(repo: Path) -> None:
     pin = "@sha256:" + "0" * 64
     (repo / "docker").mkdir()
     (repo / "docker/Dockerfile").write_text(
-        f"FROM debian{pin} AS a\nRUN true\nFROM a\n"
+        f"# syntax=b{pin}\nFROM debian{pin} AS a\nRUN true\nFROM a\n"
+        f"COPY --from=a /a /a\nRUN --mount=type=bind,from=b{pin},target=/b true\n"
     )
     (repo / "deps.toml").write_text(f'[images]\na = "b{pin}"\n')
     assert check.images() == ""
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "  FROM b:1",
+        "FROM --platform=linux/amd64 b:1 AS c",
+        "COPY --chown=1 --from=b:1 /a /a",
+        "RUN --mount=type=bind,from=b:1,target=/b true",
+        "RUN --mount=from=b:1,target=/b true",
+        "# syntax=b:1",
+    ],
+)
+def test_unpinned(repo: Path, line: str) -> None:
+    (repo / "docker").mkdir()
+    (repo / "docker/Dockerfile").write_text(f"{line}\nFROM scratch\n")
+    assert check.images() == "docker/Dockerfile: image b:1 has no digest\n"
 
 
 def test_evidence(repo: Path) -> None:

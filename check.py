@@ -58,9 +58,14 @@ def images() -> str:
     for path in sorted(Path("docker").glob("*")):
         stages = {"scratch"}
         for line in path.read_text().splitlines():
-            m = re.match(r"(?i)from\s+(?:--\S+\s+)?(\S+)(?:\s+as\s+(\S+))?", line)
-            if m and m[1] not in stages and not pinned.fullmatch(m[1]):
-                found.append(f"{path}: image {m[1]} has no digest\n")
+            m = re.match(r"(?i)\s*from\s+(?:--\S+\s+)*(\S+)(?:\s+as\s+(\S+))?", line)
+            # copy, mount, syntax
+            named = re.findall(r"(?i)(?:--from=|[=,]from=|^#\s*syntax=)([^\s,]+)", line)
+            found += [
+                f"{path}: image {ref} has no digest\n"
+                for ref in [*named, *([m[1]] if m else [])]
+                if ref not in stages and not pinned.fullmatch(ref)
+            ]
             if m and m[2]:
                 stages.add(m[2])
     return "".join(found)
