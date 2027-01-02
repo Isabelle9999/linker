@@ -181,12 +181,34 @@ def test_offline() -> None:
 
 def test_stray(monkeypatch: pytest.MonkeyPatch) -> None:
     runs.fetch()
-    # a user's own setting
-    Path("config").write_text("[status]\nshowUntrackedFiles = no\n")
+    # a user's own settings
+    Path("ignore").write_text("*.v\n")
+    ignore = Path("ignore").absolute()
+    Path("config").write_text(
+        f'[status]\nshowUntrackedFiles = no\n[core]\nexcludesFile = "{ignore}"\n'
+    )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(Path("config").absolute()))
     Path("vendor/lib/keep/stray.v").write_text("a\n")
     with pytest.raises(runs.Fail, match=r"\?\? lib/keep/stray\.v\nvendor: changed$"):
         runs.verify()
+
+
+def test_stray_src() -> None:
+    runs.fetch()
+    Path("vendor/src/dune").write_text("(rule)\n")
+    with pytest.raises(runs.Fail, match=r"^\?\? src/dune\nvendor: changed$"):
+        runs.verify()
+
+
+@pytest.mark.parametrize("text", ["/src/\n", "/src/zlib/\n/src/dune\n"])
+def test_ignores(text: str) -> None:
+    runs.fetch()
+    Path("vendor/.git/info/exclude").write_text(text)
+    Path("vendor/src/dune").write_text("(rule)\n")
+    with pytest.raises(runs.Fail, match=r"^vendor: other ignores$"):
+        runs.verify()
+    with pytest.raises(runs.Fail, match=r"^\?\? src/dune\nvendor: changed$"):
+        runs.fetch()
 
 
 def test_no_git() -> None:

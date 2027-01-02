@@ -14,6 +14,7 @@ from linker.samples import inputs
 
 tree = "vendor"
 src = "vendor/src/zlib"
+ignores = "/src/zlib/\n"
 docker = "/usr/bin/docker"
 certs = "/etc/ssl/certs/ca-certificates.crt"
 
@@ -30,7 +31,9 @@ def run(*args: str) -> str:
 
 
 def git(*args: str, at: str = tree) -> str:
-    return run("git", "-C", at, "--git-dir=.git", "--work-tree=.", *args)
+    # no user ignores
+    ignore = ("-c", "core.excludesFile=/dev/null")
+    return run("git", "-C", at, "--git-dir=.git", "--work-tree=.", *ignore, *args)
 
 
 def deps() -> dict[str, Any]:
@@ -86,6 +89,8 @@ def verify() -> dict[str, int]:
         raise Fail(f"{tree}: at {head}, not {pin['commit']}")
     if git("sparse-checkout", "list").splitlines() != pin["patterns"]:
         raise Fail(f"{tree}: other patterns")
+    if Path(tree, ".git/info/exclude").read_text() != ignores:
+        raise Fail(f"{tree}: other ignores")
     if changed := git("status", "--porcelain", "--untracked-files=all"):
         raise Fail(f"{changed}{tree}: changed")
     patches()
@@ -141,7 +146,7 @@ def fetch() -> dict[str, int]:
     git("fetch", "--depth", "1", "--filter=blob:none", "origin", pin["commit"])
     git("sparse-checkout", "set", "--no-cone", *pin["patterns"])
     git("checkout", "-q", "--detach", "FETCH_HEAD")
-    Path(tree, ".git/info/exclude").write_text("/src/\n")
+    Path(tree, ".git/info/exclude").write_text(ignores)
     patches()
     z = pins["zlib"]
     run("git", "init", "-q", src)
