@@ -179,11 +179,21 @@ def test_offline() -> None:
         runs.verify()
 
 
+def test_stray(monkeypatch: pytest.MonkeyPatch) -> None:
+    runs.fetch()
+    # a user's own setting
+    Path("config").write_text("[status]\nshowUntrackedFiles = no\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(Path("config").absolute()))
+    Path("vendor/lib/keep/stray.v").write_text("a\n")
+    with pytest.raises(runs.Fail, match=r"\?\? lib/keep/stray\.v\nvendor: changed$"):
+        runs.verify()
+
+
 def test_no_git() -> None:
     # outer repository
     runs.run("git", "init", "-q")
     Path("vendor").mkdir()
-    with pytest.raises(runs.Fail, match="git: exit 128"):
+    with pytest.raises(runs.Fail, match="not a git repository"):
         runs.verify()
 
 

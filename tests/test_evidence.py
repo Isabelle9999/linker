@@ -103,3 +103,11 @@ def test_unknown(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         cli.main(["evidence", "other"])
     assert "invalid choice: 'other'" in capsys.readouterr().err
+
+
+def test_committed() -> None:
+    paths = list((root / "evidence").glob("*.json"))
+    assert paths
+    for path in paths:
+        inputs, _ = runs.heavy[path.stem]
+        assert list(json.loads(path.read_text())["inputs"]) == list(inputs)

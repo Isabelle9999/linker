@@ -86,7 +86,7 @@ def verify() -> dict[str, int]:
         raise Fail(f"{tree}: at {head}, not {pin['commit']}")
     if git("sparse-checkout", "list").splitlines() != pin["patterns"]:
         raise Fail(f"{tree}: other patterns")
-    if changed := git("status", "--porcelain"):
+    if changed := git("status", "--porcelain", "--untracked-files=all"):
         raise Fail(f"{changed}{tree}: changed")
     patches()
     for name, path in (
